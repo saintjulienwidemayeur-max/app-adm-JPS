@@ -25,7 +25,7 @@ const PAGES: Record<string, string[]> = {
   "/warehouse/estimate": ["estimateToReceipt", "dismissEstimateRequest", "emailEstimate", "emailEstimateTo"],
   "/warehouse/pickups": ["createPickup", "savePickup", "setPickupStatus"],
   "/warehouse/prealerts": ["savePrealert", "cancelPrealert"],
-  "/warehouse/shipments": ["createShipment", "saveBooking", "notifyShipmentEmail", "notifyRetry", "loadReceipts"],
+  "/warehouse/shipments": ["createShipment", "saveBooking", "notifyShipmentEmail", "notifyRetry", "loadReceipts", "fixAndLoad"],
   "/warehouse/pallets": ["loadPiece", "unloadPiece", "shipCargo"],
   "/warehouse/arrivals": ["receiveHere", "arriveShipment", "markHereNotified", "markReady", "notifyEmail", "notifyRetry"],
   "/warehouse/payments": ["receivePayment"],

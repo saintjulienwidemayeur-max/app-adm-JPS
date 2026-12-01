@@ -6,7 +6,7 @@ import { db, openBooking, cargoOf, wrCode, r2, shToUSA, toUSA, wrDir, shDir, dir
 import { currentUser } from "@/lib/users";
 import { ConfirmSubmit } from "@/components/confirm-submit";
 import { NotifyForm } from "@/components/notify";
-import { saveBooking, notifyShipmentEmail, reopenShipment, loadReceipts } from "@/lib/wh-actions";
+import { saveBooking, notifyShipmentEmail, reopenShipment, loadReceipts, fixAndLoad } from "@/lib/wh-actions";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
@@ -45,9 +45,17 @@ export default async function Page({ params, searchParams }: { params: Promise<{
       {!sh.shipped && (() => {
         const loaded = new Set(db.loads.map((l) => l.no)), fits = (w: (typeof db.wrs)[number]) => w.ship === sh.ship && wrDir(w) === shDir(sh);
         const waiting = db.wrs.filter((w) => w.pieces.length > 0 && fits(w) && w.pieces.some((p) => !loaded.has(p.no)));
-        // Recent receipts that are NOT in the list, each with the reason (so nobody wonders where a receipt went).
-        const why = (w: (typeof db.wrs)[number]) => !w.pieces.length ? "it has no pieces yet (add its pieces first)" : w.ship !== sh.ship ? `it is ${w.ship} and this cargo is ${sh.ship}` : wrDir(w) !== shDir(sh) ? `it goes ${dirLabel(wrDir(w))} and this cargo goes ${dirLabel(shDir(sh))}` : !w.pieces.some((p) => !loaded.has(p.no)) ? `all its pieces are already loaded on ${[...new Set(db.loads.filter((l) => l.wr === w.id).map((l) => l.shipment))].join(", ") || "a cargo"}` : "";
-        const hidden = db.wrs.filter((w) => !waiting.includes(w) && daysSince(w.date) <= 30 && !w.estimate).sort((a, b) => Number(b.id) - Number(a.id)).slice(0, 40).map((w) => ({ w, r: why(w) })).filter((x) => x.r);
+        // Every recent receipt that is NOT in the list (90 days, estimates too), with the reason and, when it can be fixed from here, a button.
+        const onShipped = (w: (typeof db.wrs)[number]) => db.loads.some((l) => l.wr === w.id && db.shipments.find((x) => x.name === l.shipment)?.shipped);
+        const otherOpen = (w: (typeof db.wrs)[number]) => [...new Set(db.loads.filter((l) => l.wr === w.id && l.shipment !== name && !db.shipments.find((x) => x.name === l.shipment)?.shipped).map((l) => l.shipment))];
+        const why = (w: (typeof db.wrs)[number]): { r: string; fix?: "ship" | "move" } | null => {
+          if (!w.pieces.length) return { r: "it has no pieces yet: open it and add its pieces (boxes) first" };
+          if (w.ship !== sh.ship) return { r: `it is ${w.ship} and this cargo is ${sh.ship}`, ...(!db.loads.some((l) => l.wr === w.id) && !w.invoice && { fix: "ship" as const }) };
+          if (wrDir(w) !== shDir(sh)) return { r: `its destination is ${w.dest || "?"}: it goes ${dirLabel(wrDir(w))} and this cargo goes ${dirLabel(shDir(sh))} (change the destination in Receipt details, or use a ${dirLabel(wrDir(w))} cargo)` };
+          if (!w.pieces.some((p) => !loaded.has(p.no))) { const o = otherOpen(w); return o.length ? { r: `its pieces are on ${o.join(", ")} (not shipped yet)`, fix: "move" as const } : db.loads.some((l) => l.wr === w.id && l.shipment === name) ? null : { r: "its pieces are on a cargo that already left" }; }
+          return null;
+        };
+        const hidden = db.wrs.filter((w) => !waiting.includes(w) && daysSince(w.date) <= 90 && !onShipped(w)).sort((a, b) => Number(b.id) - Number(a.id)).slice(0, 60).map((w) => ({ w, ...why(w) })).filter((x): x is { w: (typeof db.wrs)[number]; r: string; fix?: "ship" | "move" } => !!x.r);
         return (
           <section className="mt-4 rounded-lg border p-3">
             <h2 className="font-bold">Add receipts to this cargo</h2>
@@ -59,13 +67,20 @@ export default async function Page({ params, searchParams }: { params: Promise<{
                   {waiting.map((w) => <label key={w.id} className="flex cursor-pointer items-center gap-2 border-b border-zinc-100 px-2 py-1 text-sm hover:bg-zinc-50"><input type="checkbox" name="wr" value={w.id} /> <b>{wrCode(w)}</b> <span className="text-zinc-600">{w.customer}</span> <span className="ml-auto text-xs text-zinc-500">{w.pieces.filter((p) => !db.loads.some((l) => l.no === p.no)).length} piece(s)</span></label>)}
                 </div>
               )}
-              {hidden.length > 0 && <details className="text-xs text-zinc-600"><summary className="cursor-pointer font-medium text-brand">Receipts of the last 30 days that are not in this list ({hidden.length}): why</summary><ul className="mt-1 grid gap-0.5">{hidden.map(({ w, r }) => <li key={w.id}><b>{wrCode(w)}</b> {w.customer}: {r}.</li>)}</ul></details>}
               <div className="flex flex-wrap items-end gap-2">
                 <label className="grid gap-1 text-xs font-medium text-zinc-600">Pallet / container<Input name="pallet" defaultValue="P1" className="w-32" /></label>
                 <label className="grid gap-1 text-xs font-medium text-zinc-600">Or type receipt numbers<Input name="wrs" placeholder="JPF-11028, JPF-11029" className="w-64" /></label>
                 <Button type="submit">Add to this cargo</Button>
               </div>
             </form>
+            {hidden.length > 0 && (
+              <div className="mt-3 rounded border border-amber-300 bg-amber-50 p-2 text-xs text-amber-950">
+                <div className="font-semibold">Receipts of the last 90 days that are NOT in the list above ({hidden.length}), and why</div>
+                <ul className="mt-1 grid gap-1">{hidden.map(({ w, r, fix }) => (
+                  <li key={w.id} className="flex flex-wrap items-center gap-2"><Link href={`/warehouse/receipts/${w.id}`} className="font-bold text-brand underline">{wrCode(w)}</Link> <span>{w.customer}{w.estimate ? " (estimate)" : ""}: {r}.</span>
+                    {fix && <form action={fixAndLoad.bind(null, name, w.id, fix)}><button className="rounded bg-brand px-2 py-0.5 font-medium text-white">{fix === "move" ? "Move it to this cargo" : `Change it to ${sh.ship} and add it`}</button></form>}</li>))}</ul>
+              </div>
+            )}
           </section>
         );
       })()}

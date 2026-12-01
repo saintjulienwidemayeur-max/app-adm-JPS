@@ -920,6 +920,23 @@ export const loadReceipts = act("loadReceipts", async (f: F) => {
   }
   back(ret, { ...(done.length && { ok: `${pieces} piece(s) of ${done.join(", ")} loaded on pallet ${pallet} of ${shipment}.` }), ...(bad.length && { err: bad.join(" · ") }) });
 });
+// A receipt that is not in the "Add receipts" list of a cargo, made to go on it in one click (the cargo page says why it was not listed):
+// "ship" = it was Air and the cargo is Ocean (or the other way): it changes type (only when nothing is loaded or invoiced yet), then its pieces go on the cargo;
+// "move" = its pieces are on ANOTHER cargo that has not left yet: they move to this one.
+export const fixAndLoad = act("fixAndLoad", async (shipment: string, wr: string, how: string) => {
+  const ret = `/warehouse/shipments/${encodeURIComponent(shipment)}`;
+  const sh = db.shipments.find((x) => x.name === shipment), w = db.wrs.find((x) => x.id === wr);
+  if (!sh || !w) return;
+  if (sh.shipped) back(ret, { err: `${shipment} was already shipped.` });
+  if (how === "ship" && w.ship !== sh.ship) { const bad = applyShip(w, sh.ship); if (bad) back(ret, { err: `${wrCode(w)}: ${bad}` }); }
+  if (w.ship !== sh.ship) back(ret, { err: `${wrCode(w)} is ${w.ship} but ${shipment} is ${sh.ship}.` });
+  if (wrDir(w) !== shDir(sh)) back(ret, { err: `${wrCode(w)} goes ${dirLabel(wrDir(w))} but ${shipment} goes ${dirLabel(shDir(sh))}: change the destination of the receipt (Receipt details), or use a ${dirLabel(wrDir(w))} cargo.` });
+  let moved = 0, added = 0;
+  if (how === "move") for (const l of db.loads) if (l.wr === w.id && l.shipment !== shipment && !db.shipments.find((x) => x.name === l.shipment)?.shipped) { l.shipment = shipment; moved++; }
+  for (const p of w.pieces) if (!db.loads.some((l) => l.no === p.no)) { db.loads.push({ shipment, pallet: "P1", wr: w.id, no: p.no, date: nowStr(), by: actor() }); added++; }
+  if (!moved && !added) back(ret, { err: `${wrCode(w)}: nothing to add (no pieces, or its pieces are on a cargo that already left).` });
+  back(ret, { ok: `${wrCode(w)}: ${moved ? `${moved} piece(s) moved here` : ""}${moved && added ? ", " : ""}${added ? `${added} piece(s) added (pallet P1)` : ""}.` });
+});
 export const loadPiece = act("loadPiece", async (f: F) => {
   const shipment = s(f, "shipment"), pallet = s(f, "pallet"), ship = shipOf(s(f, "ship"));
   const q = { shipment, pallet, ship };

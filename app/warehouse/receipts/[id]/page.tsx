@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { ReactNode } from "react";
 import { listDocs } from "@/lib/persist";
-import { db, shipName, shDir, wrDir, shToUSA, totalMeasure, vol, cuft, chargeable, r2, charges, credits, quote, insuranceFee, total, paidAmt, balance, payStatus, money, wrCode, custOf, shipperOf, receiverOf, toUSA, creditOf, freightFee, freightQty, freightDesc, noticeState, lastNotice, estimateFor, otherShip, defaultRate, DESTINATIONS, destLabel, destOf } from "@/lib/wh-store";
+import { db, dirLabel, shipName, shDir, wrDir, shToUSA, totalMeasure, vol, cuft, chargeable, r2, charges, credits, quote, insuranceFee, total, paidAmt, balance, payStatus, money, wrCode, custOf, shipperOf, receiverOf, toUSA, creditOf, freightFee, freightQty, freightDesc, noticeState, lastNotice, estimateFor, otherShip, defaultRate, DESTINATIONS, destLabel, destOf } from "@/lib/wh-store";
 import { CompareShip } from "@/components/compare-ship";
 import { cardFees } from "@/lib/pricing";
 import { NotifyForm } from "@/components/notify";
@@ -124,11 +124,11 @@ export default async function Page({ params, searchParams }: { params: Promise<{
             {todo > 0 && w.pieces.length > 0 && (open.length ? (
               <form action={loadReceipts} className="mt-2 flex flex-wrap items-end gap-2">
                 <input type="hidden" name="wr" value={w.id} /><input type="hidden" name="ret" value={`/warehouse/receipts/${w.id}`} />
-                <label className="grid gap-1 text-xs font-medium text-zinc-600">Cargo ({w.ship}, {toUSA(w) ? "Haiti → Miami" : "Miami → Haiti"})<select name="shipment" className={sel}>{open.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}</select></label>
+                <label className="grid gap-1 text-xs font-medium text-zinc-600">Cargo ({w.ship}, {dirLabel(wrDir(w)).replace(/->/g, "→")})<select name="shipment" className={sel}>{open.map((x) => <option key={x.name} value={x.name}>{x.name}</option>)}</select></label>
                 <label className="grid gap-1 text-xs font-medium text-zinc-600">Pallet / container<Input name="pallet" defaultValue="P1" className="w-28" /></label>
                 <Button type="submit">Add the {todo} piece{todo === 1 ? "" : "s"} to this cargo</Button>
               </form>
-            ) : <p className="mt-2 text-xs text-amber-800">No open {w.ship} cargo for this direction: create one in Shipments first.</p>)}
+            ) : <div className="mt-2 text-xs text-amber-800"><p>No open {w.ship} cargo going {dirLabel(wrDir(w)).replace(/->/g, "→")} (destination of this receipt: {w.dest || "–"}). Create one in <Link href="/warehouse/shipments" className="underline">Shipments</Link>, or change this receipt.</p>{db.shipments.some((x) => !x.shipped) && <p className="mt-1">Open cargo now: {db.shipments.filter((x) => !x.shipped).map((x) => `${x.name} (${x.ship}, ${dirLabel(shDir(x))})`).join(" · ")}.</p>}</div>)}
           </>;
         })()}
       </section>
